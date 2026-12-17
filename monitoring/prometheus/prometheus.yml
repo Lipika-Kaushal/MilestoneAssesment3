@@ -3,5 +3,29 @@ rule_files: [/etc/prometheus/alerts.yml]
 scrape_configs:
   - job_name: otel-collector        # all service and agent metrics (sh.* -> sh_*)
     static_configs: [{ targets: ["otel-collector:8889"] }]
+  - job_name: health-probes         # /health of every service via blackbox exporter
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    static_configs:
+      - targets:
+          - http://gateway:8000/health
+          - http://identity-service:8000/health
+          - http://patient-service:8000/health
+          - http://doctor-staff-service:8000/health
+          - http://appointment-service:8000/health
+          - http://emr-service:8000/health
+          - http://lab-service:8000/health
+          - http://pharmacy-service:8000/health
+          - http://billing-service:8000/health
+          - http://bed-ward-service:8000/health
+          - http://notification-service:8000/health
+          - http://event-broker:8000/health
+          - http://mcp-tools:8000/health
+          - http://agents:8000/health
+          - http://agent-orchestrator:8000/health
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], regex: "http://([^:]+):.*", target_label: service }
+      - { target_label: __address__, replacement: "blackbox:9115" }
   - job_name: prometheus
     static_configs: [{ targets: ["localhost:9090"] }]

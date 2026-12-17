@@ -1,0 +1,101 @@
+{
+ "uid": "sh-06-security-audit",
+ "title": "Smart Hospital - 6. Security and Audit",
+ "schemaVersion": 39,
+ "refresh": "30s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Failed logins and token errors / 403 by reason",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 24,
+    "h": 8,
+    "x": 0,
+    "y": 0
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (reason, service_name) (increase(sh_auth_failures_total{service_name=~\"$service\"}[1h]))",
+     "legendFormat": "{{reason}} {{service_name}}"
+    }
+   ],
+   "id": 1
+  },
+  {
+   "type": "timeseries",
+   "title": "4xx by service",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 0,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (service_name) (increase(sh_http_requests_total{status_class=\"4xx\",service_name=~\"$service\"}[1h]))",
+     "legendFormat": "{{service_name}}"
+    }
+   ],
+   "id": 2
+  },
+  {
+   "type": "timeseries",
+   "title": "Unusual access volume (5 min)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 12,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(increase(sh_auth_failures_total[5m]))",
+     "legendFormat": "failures / 5 min"
+    }
+   ],
+   "id": 3
+  }
+ ],
+ "tags": [
+  "smart-hospital"
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "service",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".*",
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "query": "label_values(sh_http_requests_total, service_name)"
+   }
+  ]
+ }
+}

@@ -1,0 +1,4 @@
+Method,Name,Error,Occurrences
+GET,search slots,HTTPError('503 Server Error: Service Unavailable for url: search slots'),362
+GET,search slots,HTTPError('429 Client Error: Too Many Requests for url: search slots'),49
+POST,book,HTTPError('503 Server Error: Service Unavailable for url: book'),20

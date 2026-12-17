@@ -1,0 +1,138 @@
+{
+ "uid": "sh-04-messaging-workflow",
+ "title": "Smart Hospital - 4. Messaging and Workflow",
+ "schemaVersion": 39,
+ "refresh": "30s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Published vs consumed per event type",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 24,
+    "h": 8,
+    "x": 0,
+    "y": 0
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (event_type) (rate(sh_events_published_total[5m]))",
+     "legendFormat": "pub {{event_type}}"
+    },
+    {
+     "refId": "B",
+     "expr": "sum by (event_type) (rate(sh_events_consumed_total[5m]))",
+     "legendFormat": "con {{event_type}}"
+    }
+   ],
+   "id": 1
+  },
+  {
+   "type": "timeseries",
+   "title": "Dead-lettered events",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 0,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (event_type, service_name) (increase(sh_events_dead_lettered_total[1h]))",
+     "legendFormat": "{{event_type}} {{service_name}}"
+    }
+   ],
+   "id": 2
+  },
+  {
+   "type": "timeseries",
+   "title": "Event end-to-end latency p95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 12,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le, event_type) (rate(sh_events_latency_ms_milliseconds_bucket{}[5m])))",
+     "legendFormat": "{{event_type}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    }
+   },
+   "id": 3
+  },
+  {
+   "type": "stat",
+   "title": "SLO: events without dead-letter (target 99.9 %)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 0,
+    "y": 16
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "1 - (sum(increase(sh_events_dead_lettered_total[$__range])) or vector(0)) / sum(increase(sh_events_consumed_total[$__range]))",
+     "legendFormat": "ok"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    }
+   },
+   "id": 4
+  }
+ ],
+ "tags": [
+  "smart-hospital"
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "service",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".*",
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "query": "label_values(sh_http_requests_total, service_name)"
+   }
+  ]
+ }
+}

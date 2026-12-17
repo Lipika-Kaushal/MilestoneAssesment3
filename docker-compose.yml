@@ -73,11 +73,18 @@ services:
     command: ["--config=/etc/otel.yaml"]
     volumes: ["./monitoring/otel-collector.yaml:/etc/otel.yaml:ro"]
 
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    restart: unless-stopped
+    networks: [hospital]
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes: ["./monitoring/blackbox:/etc/blackbox:ro"]
+
   prometheus:
     image: prom/prometheus:v3.1.0
     restart: unless-stopped
     networks: [hospital]
-    depends_on: [otel-collector]
+    depends_on: [otel-collector, blackbox]
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
     volumes:
       - ./monitoring/prometheus:/etc/prometheus:ro

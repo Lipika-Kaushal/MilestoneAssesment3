@@ -1,20 +1,59 @@
-# Local Prometheus versions of section 7.7 rules (Azure Monitor holds the production alerts).
+# Local Prometheus versions of the section 7.7 alert rules (Azure Monitor holds the same rules for Azure).
+# Windows are shorter than in Azure so that drills show the alert within minutes.
 groups:
   - name: smart-hospital
     rules:
+      - alert: ServiceDown
+        expr: probe_success{job="health-probes"} == 0
+        for: 1m
+        labels: { severity: sev1 }
+        annotations: { summary: "{{ $labels.service }} failed its /health probe", runbook: "monitoring/runbook.md#service-down-or-high-failure-rate" }
       - alert: HighFailureRate
-        expr: sum by (service_name) (rate(sh_http_requests_total{status=~"5.."}[5m])) / sum by (service_name) (rate(sh_http_requests_total[5m])) > 0.05
+        expr: (sum by (service_name) (rate(sh_http_requests_total{status_class="5xx"}[5m])) / sum by (service_name) (rate(sh_http_requests_total[5m]))) > 0.05
+        for: 2m
+        labels: { severity: sev2 }
+        annotations: { summary: "{{ $labels.service_name }} failure rate above 5 %", runbook: "monitoring/runbook.md#service-down-or-high-failure-rate" }
+      - alert: BookingLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(sh_http_duration_ms_milliseconds_bucket{service_name="appointment-service", route=~"POST /v1/appointments.*"}[5m]))) > 800
         for: 5m
-        labels: { severity: sev2 }
+        labels: { severity: sev3 }
+        annotations: { summary: "Booking p95 above 800 ms" }
       - alert: DeadLetterMessages
-        expr: increase(sh_events_dead_lettered_total[10m]) > 5
+        expr: (sum by (event_type) (sh_events_dead_lettered_total) > sum by (event_type) (sh_events_dead_lettered_total offset 10m)) or (sum by (event_type) (sh_events_dead_lettered_total) unless sum by (event_type) (sh_events_dead_lettered_total offset 10m))   # also catches a brand-new counter series
         labels: { severity: sev2 }
+        annotations: { summary: "Dead-lettered {{ $labels.event_type }} events", runbook: "monitoring/runbook.md#dead-letter-messages" }
+      - alert: EventBacklog
+        expr: histogram_quantile(0.95, sum by (le, event_type) (rate(sh_events_latency_ms_milliseconds_bucket{event_type=~"Lab.*|Prescription.*|Critical.*"}[5m]))) > 120000
+        for: 2m
+        labels: { severity: sev2 }
+        annotations: { summary: "{{ $labels.event_type }} events older than 2 minutes when consumed" }
       - alert: CriticalLabAlertLate
         expr: increase(sh_lab_critical_alerts_total{status="late"}[15m]) > 0
         labels: { severity: sev1 }
-      - alert: LlmThrottling
-        expr: increase(sh_llm_errors_total{code="429"}[10m]) > 5
-        labels: { severity: sev3 }
-      - alert: SuspiciousAccess
-        expr: increase(sh_auth_failures_total[5m]) > 10
+        annotations: { summary: "Critical lab value not acknowledged in time" }
+      - alert: ContainerInstability
+        expr: changes(probe_success{job="health-probes"}[15m]) > 6
         labels: { severity: sev2 }
+        annotations: { summary: "{{ $labels.service }} health is flapping (restarts)" }
+      - alert: DatabasePressure
+        expr: histogram_quantile(0.95, sum by (le, service_name) (rate(sh_http_duration_ms_milliseconds_bucket[5m]))) > 2000
+        for: 5m
+        labels: { severity: sev3 }
+        annotations: { summary: "{{ $labels.service_name }} p95 above 2 s (slow database or dependency)" }
+      - alert: LlmThrottling
+        expr: sum(rate(sh_llm_errors_total{code=~"429|deployment|error|timeout"}[5m])) > 0
+        for: 1m
+        labels: { severity: sev3 }
+        annotations: { summary: "Model calls failing ({{ $value }}/s); agents are on rule-based fallback" }
+      - alert: GuardrailSpike
+        expr: sum(increase(sh_agent_guardrail_blocks_total[15m])) > 10
+        labels: { severity: sev3 }
+        annotations: { summary: "Guardrail blocks spiking" }
+      - alert: SuspiciousAccess
+        expr: sum(increase(sh_auth_failures_total[5m])) > 10
+        labels: { severity: sev2 }
+        annotations: { summary: "More than 10 failed or forbidden accesses in 5 minutes", runbook: "monitoring/runbook.md#suspicious-access" }
+      - alert: TokenBudget
+        expr: sum(increase(sh_llm_tokens_total[1d])) > 160000
+        labels: { severity: sev3 }
+        annotations: { summary: "Daily tokens above 80 % of budget" }

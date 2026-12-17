@@ -70,8 +70,13 @@ def _charge(agent: str, tokens: int) -> None:
         _USAGE[agent] = (date.today(), (used if day == date.today() else 0) + tokens)
 
 
+_BREAKER = {"open_until": 0.0}  # model unreachable -> use the Python rules for a while (fail fast)
+
+
 def available(agent: str) -> bool:
     if not (env("AOAI_ENDPOINT") and env("CHAT_DEPLOYMENT")) or env("LLM_MODE", "auto") == "offline":
+        return False
+    if time.monotonic() < _BREAKER["open_until"]:
         return False
     if _spent(agent) >= env_int("DAILY_TOKEN_BUDGET", 200_000):
         log_event("llm.budget_exhausted", level="WARNING", agent=agent, error_code="LLM_RATE_LIMIT")
@@ -118,6 +123,9 @@ def complete(agent: str, system: str, user: str, json_mode: bool = False, max_to
                 inc("sh.llm.errors", code=code)
                 log_event("llm.error", level="WARNING", agent=agent, error_code=f"LLM_{code.upper()}", attempt=attempt)
                 if code not in ("429", "timeout"):
+                    if code in ("deployment", "error"):  # wrong name, deleted resource, auth, DNS
+                        _BREAKER["open_until"] = time.monotonic() + env_int("LLM_BREAKER_SECONDS", 60)
+                        log_event("llm.breaker_open", level="WARNING", agent=agent, error_code="DEP_UNAVAILABLE")
                     return None
                 time.sleep(min(2 ** attempt, 8))
     return None

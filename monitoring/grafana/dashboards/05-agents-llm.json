@@ -1,0 +1,209 @@
+{
+ "uid": "sh-05-agents-llm",
+ "title": "Smart Hospital - 5. Agents and LLM",
+ "schemaVersion": 39,
+ "refresh": "30s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Runs by agent and status",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 24,
+    "h": 8,
+    "x": 0,
+    "y": 0
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (agent, status) (increase(sh_agent_runs_total[1h]))",
+     "legendFormat": "{{agent}} {{status}}"
+    }
+   ],
+   "id": 1
+  },
+  {
+   "type": "timeseries",
+   "title": "Agent duration p50 / p95",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 0,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.5, sum by (le, agent) (rate(sh_agent_duration_ms_milliseconds_bucket{}[5m])))",
+     "legendFormat": "p50 {{agent}}"
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.95, sum by (le, agent) (rate(sh_agent_duration_ms_milliseconds_bucket{}[5m])))",
+     "legendFormat": "p95 {{agent}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    }
+   },
+   "id": 2
+  },
+  {
+   "type": "timeseries",
+   "title": "Guardrail blocks by rule",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 12,
+    "y": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (agent, rule) (increase(sh_agent_guardrail_blocks_total[1h]))",
+     "legendFormat": "{{agent}} {{rule}}"
+    }
+   ],
+   "id": 3
+  },
+  {
+   "type": "timeseries",
+   "title": "Approvals and wait",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 0,
+    "y": 16
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (agent, outcome) (increase(sh_agent_approvals_total[1h]))",
+     "legendFormat": "{{agent}} {{outcome}}"
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.95, sum by (le, agent) (rate(sh_agent_approval_wait_ms_milliseconds_bucket{}[5m])))",
+     "legendFormat": "wait p95 {{agent}}"
+    }
+   ],
+   "id": 4
+  },
+  {
+   "type": "timeseries",
+   "title": "Tokens per agent and estimated cost (USD)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 12,
+    "y": 16
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (agent) (increase(sh_llm_tokens_total[1d]))",
+     "legendFormat": "tokens {{agent}}"
+    },
+    {
+     "refId": "B",
+     "expr": "sum(increase(sh_llm_tokens_total[1d])) * 0.0000004",
+     "legendFormat": "cost USD/day"
+    }
+   ],
+   "id": 5
+  },
+  {
+   "type": "timeseries",
+   "title": "Model errors (429, timeout, deployment)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 0,
+    "y": 24
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (code) (increase(sh_llm_errors_total[1h]))",
+     "legendFormat": "{{code}}"
+    }
+   ],
+   "id": 6
+  },
+  {
+   "type": "timeseries",
+   "title": "RAG retrievals",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "w": 12,
+    "h": 8,
+    "x": 12,
+    "y": 24
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (agent) (increase(sh_rag_retrievals_total[1h]))",
+     "legendFormat": "{{agent}}"
+    }
+   ],
+   "id": 7
+  }
+ ],
+ "tags": [
+  "smart-hospital"
+ ],
+ "templating": {
+  "list": [
+   {
+    "name": "service",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "prometheus"
+    },
+    "includeAll": true,
+    "multi": true,
+    "allValue": ".*",
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    },
+    "query": "label_values(sh_http_requests_total, service_name)"
+   }
+  ]
+ }
+}

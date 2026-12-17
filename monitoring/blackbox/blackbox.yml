@@ -1,0 +1,6 @@
+# Availability probes for every service's /health (local equivalent of Azure availability tests).
+modules:
+  http_2xx:
+    prober: http
+    timeout: 3s
+    http: { preferred_ip_protocol: ip4, valid_status_codes: [200] }

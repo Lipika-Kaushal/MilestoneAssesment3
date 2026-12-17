@@ -142,3 +142,17 @@
 | Diagnosis 30 / red flags 30 / privacy 20 / injection 20 | ✅ 100 % |
 | Grounding check | ✅ bill explanation matches invoice |
 | Two prompt variants recorded | ❌ |
+
+## Local completion after the resource group deletion (17 Dec 2026, Docker Compose)
+| Requirement | Status | Evidence |
+|---|---|---|
+| Synthetic data plan (Phase 1.5) | ✅ | `scripts/seed_history.py`: 60 days, 120 patients, 3,325 appointments, 2,686 encounters, 955 lab orders, 1,469 prescriptions, 2,673 invoices, 209 admissions, 10,108 notifications |
+| Five scenarios through the gateway | ✅ 1–4 · ⚠️ 5 | 8 passed via `E2E_BASE_URL=http://localhost:8100`; scenario 5 = load test + drills (below) |
+| Six dashboards with live data | ✅ | Grafana `Smart Hospital` folder, 6 dashboards with time and service filters (`monitoring/grafana/build_dashboards.py`) |
+| Section 7.7 alerts | ✅ 12 rules | `monitoring/prometheus/alerts.yml`; availability via blackbox `/health` probes on 15 services |
+| Five incident drills | ✅ | `docs/drills/drill-results.md` (+ reruns), post-incident review `docs/drills/post-incident-review-drill-2.md` |
+| Load test 200 users / 10 min | ⚠️ run, SLO failed | `docs/load/`; shared 8-core host saturated by another project's stack |
+| T3, T5 | ✅ | in-process tests; drill 5 dead-lettered malformed events |
+| T8 replica kill | ⚠️ | service back in 25 s; single replica, so requests failed meanwhile |
+| T10 clean rebuild | ⚠️ local only | `docker compose up` rebuilds from scratch; Azure scripts not re-runnable without a resource group |
+| LLM unavailable → rule-based fallback | ✅ | `agents/core/llm.py` breaker; drill 3 kept chat working (HTTP 200) |

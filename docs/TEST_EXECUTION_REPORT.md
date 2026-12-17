@@ -94,3 +94,28 @@ gateway, appointment, doctor-staff, agents and orchestrator; longer term a Postg
 | Billing (anomalies, amounts match invoice) | 50 | 100 % |
 | Operations (surge warning, every figure sourced) | 50 | 100 % |
 | Retrieval variant A top-1 / B top-3 (20 questions) | 20 | 95 % / 95 % — B chosen |
+
+## 9. Load test, local Docker Compose (17 Dec 2026 15:36–15:46 UTC, 200 users, 10 minutes) — FAILED SLO
+`locust -f tests/load/locustfile.py --host http://localhost:8100 -u 200 -r 20 -t 10m --headless` (raw output: `docs/load/`)
+
+| Request | Count | Failures | Median | p95 |
+|---|---|---|---|---|
+| login | 200 | 0 % | 17 s | 26 s |
+| search slots | 3,898 | 10.5 % (362 × 503, 49 × 429) | 24 s | 32 s |
+| book | 530 | 3.8 % (503) | 26 s | 34 s |
+
+Target p95 < 800 ms: **not met.** Bottleneck (Prometheus + `docker stats`): all 20 containers run on one 8-core
+host that was also running another project's stack (`surakshahub-*`, 40–70 % CPU each), so every service queued;
+identity login (password hashing) and appointment slot search were slowest; the gateway's circuit breaker turned
+time-outs into fast 503s, and the per-user rate limit returned 429 because all 200 virtual users share one
+receptionist account. Not fixed: the remedies are more CPU or replicas (Azure scale rules, already scripted) and
+one test account per virtual user.
+
+**T8 (kill a replica under load):** appointment-service killed at 15:40:49 UTC, healthy again at 15:41:14 (25 s);
+the failure was visible on Grafana dashboard 1 (service-up timeline) and requests resumed without manual action.
+With a single local replica, requests failed during those 25 s, so "keep succeeding within SLO" needs ≥ 2 replicas
+(Azure Container Apps), which was not available.
+
+## 10. Scenarios through the local gateway
+`E2E_BASE_URL=http://localhost:8100 pytest tests/test_scenarios.py`: 8 passed, 3 skipped (in-process only; they pass
+in the in-process run). Unit + contract + safety + fallback tests: 20 passed.

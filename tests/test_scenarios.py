@@ -158,6 +158,7 @@ def test_scenario3_critical_lab_escalation(gw, login, platform):
 
 def test_scenario4_admission_discharge_billing(gw, login, platform):
     nurse, doc, bill = login("nurse.joseph"), login("dr.kapoor"), login("billing.anil")
+    occupied_before = gw.get("/v1/occupancy", headers=nurse).json()["wards"]["GEN-A"]["occupied"]
     adm = gw.post("/v1/admissions", json={"patient_id": "P-1004", "ward": "GEN-A"}, headers=nurse).json()
     assert gw.post("/v1/admissions", json={"patient_id": "P-1005", "ward": "GEN-A", "bed_id": adm["bed_id"]},
                    headers=nurse).status_code == 409                     # one patient per bed
@@ -183,7 +184,7 @@ def test_scenario4_admission_discharge_billing(gw, login, platform):
     assert {"discharge_summary", "pre_authorisation", "insurance_card"} <= missing   # T7
     platform.pump()
     occ = gw.get("/v1/occupancy", headers=nurse).json()
-    assert occ["wards"]["GEN-A"]["occupied"] == 0
+    assert occ["wards"]["GEN-A"]["occupied"] == occupied_before   # bed released on discharge
 
 
 def test_t3_notification_down_then_sent_once(gw, login, platform):
