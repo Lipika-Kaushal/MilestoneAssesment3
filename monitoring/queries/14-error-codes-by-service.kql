@@ -1,0 +1,7 @@
+// 14. Error taxonomy codes by service (own query, PDF 7.9)
+union AppTraces, AppExceptions
+| where TimeGenerated > ago(24h)
+| extend error_code = tostring(Properties.error_code)
+| where isnotempty(error_code)
+| summarize occurrences = count(), last_seen = max(TimeGenerated) by error_code, AppRoleName
+| order by occurrences desc

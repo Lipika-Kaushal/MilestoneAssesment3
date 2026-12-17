@@ -1,0 +1,413 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Smart Hospital - 4. Messaging and Workflow\nAudience: engineers / SRE. Service Bus queues per subscription, dead letters, publish vs consume, event latency, outbox and admission saga progress. Service Bus has no 'oldest message age' metric: `sh.events.latency_ms` (publish -> consume) is used as the age proxy."
+      },
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "parameters": [
+          {
+            "id": "a1f0c6d2-0001-4b1e-9a51-000000000001",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workspace",
+            "label": "Log Analytics workspace",
+            "type": 5,
+            "isRequired": true,
+            "query": "resources\n| where type =~ 'microsoft.operationalinsights/workspaces'\n| where name =~ 'law-smarthospital'\n| project id",
+            "crossComponentResources": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "resourceTypeFilter": {
+                "microsoft.operationalinsights/workspaces": true
+              },
+              "additionalResourceOptions": [
+                "value::1"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::1",
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "a1f0c6d2-0002-4b1e-9a51-000000000002",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 900000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "a1f0c6d2-0003-4b1e-9a51-000000000003",
+            "version": "KqlParameterItem/1.0",
+            "name": "Service",
+            "label": "Service (cloud role)",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "union isfuzzy=true AppRequests, AppTraces\n| where TimeGenerated {TimeRange}\n| distinct AppRoleName\n| where isnotempty(AppRoleName)\n| order by AppRoleName asc",
+            "crossComponentResources": [
+              "{Workspace}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "timeContext": {
+              "durationMs": 86400000
+            },
+            "timeContextFromParameter": "TimeRange",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          },
+          {
+            "id": "a1f0c6d2-0005-4b1e-9a51-000000000005",
+            "version": "KqlParameterItem/1.0",
+            "name": "ServiceBus",
+            "label": "Service Bus namespace",
+            "type": 5,
+            "isRequired": false,
+            "query": "resources\n| where type =~ 'microsoft.servicebus/namespaces'\n| where name startswith 'sb-smarthosp'\n| project id",
+            "crossComponentResources": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "resourceTypeFilter": {
+                "microsoft.servicebus/namespaces": true
+              },
+              "additionalResourceOptions": [
+                "value::1"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::1",
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## SLOs (7-day window)"
+      },
+      "name": "slo-header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let consumed = toscalar(AppMetrics | where TimeGenerated > ago(7d) and Name == \"sh.events.consumed\" | summarize sum(Sum));\nlet dead = toscalar(AppMetrics | where TimeGenerated > ago(7d) and Name == \"sh.events.dead_lettered\" | summarize sum(Sum));\nlet latency = AppMetrics\n    | where TimeGenerated > ago(7d) and Name == \"sh.events.latency_ms\"\n    | extend event_type = tostring(Properties.event_type);\n// conservative: an export interval counts as \"within target\" only if its Max is within target\nlet lab = latency | where event_type == \"LabResultReady\"\n    | summarize Value = 100.0 * sumif(ItemCount, Max <= 60000) / sum(ItemCount)\n    | extend SLI = \"Lab results to EMR < 60 s (%)\", Target = \"target 95\";\nlet crit = latency | where event_type == \"CriticalLabValueDetected\"\n    | summarize Value = 100.0 * sumif(ItemCount, Max <= 60000) / sum(ItemCount)\n    | extend SLI = \"Critical alert delivered < 1 min (%)\", Target = \"target 99\";\nlet dlq = print Value = 100.0 * (1.0 - coalesce(dead, 0.0) / max_of(coalesce(consumed, 0.0), 1.0))\n    | extend SLI = \"Events without dead-letter (%)\", Target = \"target 99.9\";\nunion dlq, lab, crit\n| project SLI, Value = round(Value, 3), Target",
+        "size": 0,
+        "title": "SLO: events without dead-lettering, lab results to EMR < 60 s, critical alerts < 1 min (7 days)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "timeContext": {
+          "durationMs": 604800000
+        },
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "SLI",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 1,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 3
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Target",
+            "formatter": 1
+          },
+          "showBorder": true
+        }
+      },
+      "name": "slo-tiles",
+      "customWidth": "100"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook-sb-active",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.servicebus/namespaces",
+        "metricScope": 0,
+        "resourceParameter": "ServiceBus",
+        "resourceIds": [
+          "{ServiceBus}"
+        ],
+        "timeContextFromParameter": "TimeRange",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.servicebus/namespaces",
+            "metric": "microsoft.servicebus/namespaces--ActiveMessages",
+            "aggregation": 3,
+            "splitBy": "EntityName"
+          }
+        ],
+        "title": "Active messages per topic (platform metric)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "sb-active",
+      "customWidth": "50"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook-sb-dlq",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.servicebus/namespaces",
+        "metricScope": 0,
+        "resourceParameter": "ServiceBus",
+        "resourceIds": [
+          "{ServiceBus}"
+        ],
+        "timeContextFromParameter": "TimeRange",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.servicebus/namespaces",
+            "metric": "microsoft.servicebus/namespaces--DeadletteredMessages",
+            "aggregation": 3,
+            "splitBy": "EntityName"
+          }
+        ],
+        "title": "Dead-letter messages per topic (platform metric)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "sb-dlq",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where TimeGenerated {TimeRange}\n| where Name == \"sh.events.dead_lettered\"\n| extend service = tostring(Properties.service), event_type = tostring(Properties.event_type)\n| where \"*\" in ({Service}) or service in ({Service})\n| summarize dead_lettered = sum(Sum), last_seen = max(TimeGenerated) by subscription = service, event_type\n| order by dead_lettered desc",
+        "size": 0,
+        "title": "Dead-lettered events per subscription (service) and event type",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "dlq-by-sub",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.SERVICEBUS\" and MetricName in (\"ActiveMessages\", \"DeadletteredMessages\")\n| summarize value = max(Maximum) by bin(TimeGenerated, 5m), MetricName\n| render timechart",
+        "size": 0,
+        "title": "Namespace active / dead-letter totals (AzureMetrics)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "sb-namespace",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where TimeGenerated {TimeRange}\n| where Name in (\"sh.events.published\", \"sh.events.consumed\")\n| summarize events = sum(Sum) by bin(TimeGenerated, 5m), Name\n| render timechart",
+        "size": 0,
+        "title": "Publish vs consume rate",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "pub-vs-con",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where TimeGenerated {TimeRange}\n| where Name == \"sh.events.latency_ms\"\n| summarize max_latency_s = max(Max) / 1000.0 by bin(TimeGenerated, 5m), event_type = tostring(Properties.event_type)\n| render timechart",
+        "size": 0,
+        "title": "Oldest message age proxy: max publish-to-consume latency (s) by event type",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "age",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppMetrics\n| where TimeGenerated {TimeRange}\n| where Name == \"sh.events.latency_ms\"\n| summarize events = sum(ItemCount), avg_ms = round(sum(Sum) / sum(ItemCount), 0), max_ms = max(Max) by event_type = tostring(Properties.event_type)\n| order by max_ms desc",
+        "size": 0,
+        "title": "Event end-to-end latency by event type",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "e2e",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| extend event = tostring(Properties.event), error_code = tostring(Properties.error_code)\n| where event startswith \"outbox.\" or error_code == \"EVENT_PUBLISH_FAILED\"\n| summarize entries = count(), publish_failures = countif(error_code == \"EVENT_PUBLISH_FAILED\"), max_pending = max(todouble(Properties.pending)) by bin(TimeGenerated, 15m), AppRoleName\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "Outbox relay: publish failures and backlog",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "outbox",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where TimeGenerated {TimeRange}\n| extend event = tostring(Properties.event)\n| where event startswith \"saga.admission\"\n| extend correlation_id = tostring(Properties.correlation_id), step = coalesce(tostring(Properties.step), tostring(Properties.operation)), status = tostring(Properties.status)\n| summarize started = min(TimeGenerated), last_update = max(TimeGenerated), steps = count(), failures = countif(status in (\"failed\", \"error\", \"compensated\")), services = make_set(AppRoleName), path = make_list(step, 20) by correlation_id\n| extend state = case(failures > 0, \"failed/compensating\", tostring(path) has \"discharge\", \"completed\", last_update < ago(10m), \"stuck\", \"in progress\")\n| project correlation_id, state, started, last_update, steps, failures, services, path\n| order by last_update desc",
+        "size": 0,
+        "title": "Admission saga progress (by correlation_id)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "saga",
+      "customWidth": "100"
+    }
+  ],
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

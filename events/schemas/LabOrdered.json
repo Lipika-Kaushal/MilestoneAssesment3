@@ -1,0 +1,53 @@
+{
+  "event_type": "LabOrdered",
+  "event_version": 1,
+  "topic": "emr-events",
+  "consumers": [
+    "lab-service",
+    "pharmacy-service",
+    "billing-service",
+    "agents"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "order_id",
+    "encounter_id",
+    "patient_id",
+    "tests"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "LabOrdered"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "encounter_id",
+          "patient_id",
+          "tests"
+        ]
+      }
+    }
+  }
+}

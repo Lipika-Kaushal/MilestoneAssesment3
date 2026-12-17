@@ -1,0 +1,51 @@
+{
+  "event_type": "MedicationDispensed",
+  "event_version": 1,
+  "topic": "pharmacy-events",
+  "consumers": [
+    "billing-service",
+    "emr-service",
+    "notification-service",
+    "agents"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "prescription_id",
+    "patient_id",
+    "items"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "MedicationDispensed"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "prescription_id",
+          "patient_id",
+          "items"
+        ]
+      }
+    }
+  }
+}

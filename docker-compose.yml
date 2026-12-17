@@ -1,0 +1,211 @@
+# Smart Hospital Platform - complete local environment for Docker Desktop. Synthetic data only.
+#   cp .env.example .env   (then set your own values)   ->   docker compose up -d --build
+#   UI + API: http://localhost:8100      Traces: docker compose logs otel-collector
+#   Prometheus: http://localhost:9091    Grafana: http://localhost:3001 (admin / GRAFANA_ADMIN_PASSWORD)
+#
+# Local equivalents of the Azure services:
+#   PostgreSQL 16 container        -> Azure Database for PostgreSQL Flexible Server
+#   event-broker (HTTP pub/sub)    -> same container in Azure Container Apps (EVENT_BUS=http)
+#   OpenTelemetry collector        -> Application Insights (via APPLICATIONINSIGHTS_CONNECTION_STRING)
+#   Azure AI Foundry               -> optional; agents use rule-based flows when AOAI_ENDPOINT is empty
+name: lipika-smarthospital
+
+x-common: &common
+  restart: unless-stopped
+  stop_grace_period: 25s          # uvicorn drains in-flight requests for up to 20 s on SIGTERM
+  networks: [hospital]
+  environment: &env
+    APP_ENV: dev
+    EVENT_BUS: http
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+    PATIENT_REF_HMAC_KEY: ${PATIENT_REF_HMAC_KEY:?set PATIENT_REF_HMAC_KEY in .env}
+    SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?set SEED_USER_PASSWORD in .env}
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    APPLICATIONINSIGHTS_CONNECTION_STRING: ${APPLICATIONINSIGHTS_CONNECTION_STRING:-}
+    AOAI_ENDPOINT: ${AOAI_ENDPOINT:-}
+    AOAI_API_KEY: ${AOAI_API_KEY:-}
+    CHAT_DEPLOYMENT: ${CHAT_DEPLOYMENT:-}
+    EMBED_DEPLOYMENT: ${EMBED_DEPLOYMENT:-}
+    SEARCH_ENDPOINT: ${SEARCH_ENDPOINT:-}
+    IDENTITY_URL: http://identity-service:8000
+    PATIENT_URL: http://patient-service:8000
+    DOCTOR_STAFF_URL: http://doctor-staff-service:8000
+    APPOINTMENT_URL: http://appointment-service:8000
+    EMR_URL: http://emr-service:8000
+    LAB_URL: http://lab-service:8000
+    PHARMACY_URL: http://pharmacy-service:8000
+    BILLING_URL: http://billing-service:8000
+    BED_WARD_URL: http://bed-ward-service:8000
+    NOTIFICATION_URL: http://notification-service:8000
+    BROKER_URL: http://event-broker:8000
+    MCP_URL: http://mcp-tools:8000
+    ORCHESTRATOR_URL: http://agent-orchestrator:8000
+    A2A_CONCIERGE_URL: http://agents:8000
+    A2A_TRIAGE_URL: http://agents:8000
+    A2A_CLINICAL_DOCS_URL: http://agents:8000
+    A2A_LAB_RESULTS_URL: http://agents:8000
+    A2A_PHARMACY_SAFETY_URL: http://agents:8000
+    A2A_BILLING_INSURANCE_URL: http://agents:8000
+    A2A_OPERATIONS_URL: http://agents:8000
+
+# Business services start once the database and the event broker are healthy.
+x-service-deps: &service-deps
+  postgres: { condition: service_healthy }
+  event-broker: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [hospital]
+    environment:
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data          # persists across restarts / rebuilds
+      - ./scripts/init-databases.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres"], interval: 5s, timeout: 3s, retries: 20 }
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    restart: unless-stopped
+    networks: [hospital]
+    command: ["--config=/etc/otel.yaml"]
+    volumes: ["./monitoring/otel-collector.yaml:/etc/otel.yaml:ro"]
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    networks: [hospital]
+    depends_on: [otel-collector]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    ports: ["9091:9090"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    networks: [hospital]
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["3001:3000"]
+
+  event-broker:
+    <<: *common
+    build: { context: ., dockerfile: services/event_broker/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: event-broker }
+
+  identity-service:
+    <<: *common
+    build: { context: ., dockerfile: services/identity/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: identity-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/identity" }
+    depends_on: *service-deps
+
+  patient-service:
+    <<: *common
+    build: { context: ., dockerfile: services/patient/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: patient-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/patient" }
+    depends_on: *service-deps
+
+  doctor-staff-service:
+    <<: *common
+    build: { context: ., dockerfile: services/doctor_staff/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: doctor-staff-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/doctor_staff" }
+    depends_on: *service-deps
+
+  appointment-service:
+    <<: *common
+    build: { context: ., dockerfile: services/appointment/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: appointment-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/appointment" }
+    depends_on: *service-deps
+
+  emr-service:
+    <<: *common
+    build: { context: ., dockerfile: services/emr/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: emr-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/emr" }
+    depends_on: *service-deps
+
+  lab-service:
+    <<: *common
+    build: { context: ., dockerfile: services/lab/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: lab-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/lab" }
+    depends_on: *service-deps
+
+  pharmacy-service:
+    <<: *common
+    build: { context: ., dockerfile: services/pharmacy/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: pharmacy-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/pharmacy" }
+    depends_on: *service-deps
+
+  billing-service:
+    <<: *common
+    build: { context: ., dockerfile: services/billing/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: billing-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/billing" }
+    depends_on: *service-deps
+
+  bed-ward-service:
+    <<: *common
+    build: { context: ., dockerfile: services/bed_ward/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: bed-ward-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/bed_ward" }
+    depends_on: *service-deps
+
+  notification-service:
+    <<: *common
+    build: { context: ., dockerfile: services/notification/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: notification-service, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/notification" }
+    depends_on: *service-deps
+
+  mcp-tools:
+    <<: *common
+    build: { context: ., dockerfile: agents/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: mcp-tools, AGENT_ROLE: mcp }
+    depends_on: { identity-service: { condition: service_healthy } }
+
+  agents:
+    <<: *common
+    build: { context: ., dockerfile: agents/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: agents, AGENT_ROLE: all }
+    depends_on: { mcp-tools: { condition: service_healthy } }
+
+  agent-orchestrator:
+    <<: *common
+    build: { context: ., dockerfile: agents/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: agent-orchestrator, AGENT_ROLE: orchestrator, DATABASE_URL: "postgresql://postgres:${PG_PASSWORD}@postgres/orchestrator" }
+    depends_on:
+      postgres: { condition: service_healthy }
+      agents: { condition: service_healthy }
+
+  # Only published port. Serves the web UI and the /v1 API.
+  gateway:
+    <<: *common
+    build: { context: ., dockerfile: services/gateway/Dockerfile }
+    environment: { <<: *env, SERVICE_NAME: gateway }
+    ports: ["8100:8000"]
+    depends_on:
+      identity-service: { condition: service_healthy }
+      patient-service: { condition: service_healthy }
+      doctor-staff-service: { condition: service_healthy }
+      appointment-service: { condition: service_healthy }
+      emr-service: { condition: service_healthy }
+      lab-service: { condition: service_healthy }
+      pharmacy-service: { condition: service_healthy }
+      billing-service: { condition: service_healthy }
+      bed-ward-service: { condition: service_healthy }
+      notification-service: { condition: service_healthy }
+      agent-orchestrator: { condition: service_healthy }
+
+networks:
+  hospital: {}
+
+volumes:
+  pgdata: {}
+  promdata: {}
+  grafanadata: {}

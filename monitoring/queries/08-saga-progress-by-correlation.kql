@@ -1,0 +1,22 @@
+// 8. Admission saga progress by correlation_id (own query)
+// Saga steps are logged as events like 'saga.admission.step' with correlation_id, operation and status.
+// A saga is 'stuck' when its last step is older than 10 minutes and not completed.
+AppTraces
+| where TimeGenerated > ago(24h)
+| extend event = tostring(Properties.event)
+| where event startswith 'saga.admission'
+| extend correlation_id = tostring(Properties.correlation_id),
+         step = coalesce(tostring(Properties.step), tostring(Properties.operation)),
+         status = tostring(Properties.status)
+| summarize started = min(TimeGenerated),
+            last_update = max(TimeGenerated),
+            steps = make_list(pack('at', TimeGenerated, 'service', AppRoleName, 'step', step, 'status', status), 50),
+            failures = countif(status in ('failed', 'error', 'compensated'))
+    by correlation_id
+| extend completed = tostring(steps) has 'completed' or tostring(steps) has 'discharged'
+| extend state = case(failures > 0, 'failed/compensating',
+                      completed, 'completed',
+                      last_update < ago(10m), 'stuck',
+                      'in progress')
+| project correlation_id, state, started, last_update, duration_min = datetime_diff('minute', last_update, started), failures, steps
+| order by last_update desc

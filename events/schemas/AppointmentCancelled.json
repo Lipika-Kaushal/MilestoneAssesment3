@@ -1,0 +1,51 @@
+{
+  "event_type": "AppointmentCancelled",
+  "event_version": 1,
+  "topic": "appointment-events",
+  "consumers": [
+    "notification-service",
+    "doctor-staff-service",
+    "emr-service",
+    "agents"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "appointment_id",
+    "patient_id",
+    "slot_id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "AppointmentCancelled"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "appointment_id",
+          "patient_id",
+          "slot_id"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,210 @@
+name: deploy
+
+# Push to main -> build changed images in ACR (tag = commit sha) -> new Container Apps
+# revision per affected app -> smoke test through the gateway app -> roll back on failure.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables):
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID  (OIDC federated credential, no secrets)
+#   AZURE_RESOURCE_GROUP   default Sample
+#   ACR_NAME               default lipikasmarthospital
+#   GATEWAY_URL            optional; read from the lipika-ca-gateway container app when empty
+# The federated identity needs: AcrPush (or Contributor) on the ACR and Contributor on the
+# resource group (containerapp update). Infrastructure changes are applied with infra/deploy.ps1.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_all:
+        description: Rebuild and deploy every image
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+env:
+  RG: ${{ vars.AZURE_RESOURCE_GROUP || 'Sample' }}
+
+jobs:
+  changes:
+    name: Detect changed images
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.map.outputs.images }}
+      any: ${{ steps.map.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Map changed paths to images
+        id: map
+        env:
+          BEFORE: ${{ github.event.before }}
+          DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all }}
+        run: |
+          if [ "$DEPLOY_ALL" = "true" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+             || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            CHANGED="__ALL__"
+          else
+            CHANGED="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          fi
+          CHANGED="$CHANGED" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          images = {
+              # image: (dockerfile, path prefixes that trigger a rebuild, container apps using it)
+              "identity": ("services/identity/Dockerfile", ["services/identity/"], ["lipika-ca-identity"]),
+              "patient": ("services/patient/Dockerfile", ["services/patient/"], ["lipika-ca-patient"]),
+              "doctor-staff": ("services/doctor_staff/Dockerfile", ["services/doctor_staff/"], ["lipika-ca-doctor-staff"]),
+              "appointment": ("services/appointment/Dockerfile", ["services/appointment/"], ["lipika-ca-appointment"]),
+              "emr": ("services/emr/Dockerfile", ["services/emr/"], ["lipika-ca-emr"]),
+              "lab": ("services/lab/Dockerfile", ["services/lab/"], ["lipika-ca-lab"]),
+              "pharmacy": ("services/pharmacy/Dockerfile", ["services/pharmacy/"], ["lipika-ca-pharmacy"]),
+              "billing": ("services/billing/Dockerfile", ["services/billing/"], ["lipika-ca-billing"]),
+              "bed-ward": ("services/bed_ward/Dockerfile", ["services/bed_ward/"], ["lipika-ca-bed-ward"]),
+              "notification": ("services/notification/Dockerfile", ["services/notification/"], ["lipika-ca-notification"]),
+              "event-broker": ("services/event_broker/Dockerfile", ["services/event_broker/"], ["lipika-ca-event-broker"]),
+              "gateway": ("services/gateway/Dockerfile", ["services/gateway/", "frontend/"], ["lipika-ca-gateway"]),
+              "agents": ("agents/Dockerfile", ["agents/", "data/"], [
+                  "lipika-ca-orchestrator", "lipika-ca-mcp-tools", "lipika-ca-agents"]),
+          }
+          # shared code rebuilds everything
+          shared = ("common/", "events/", "requirements.txt", "pyproject.toml", "constraints.txt")
+          changed = os.environ["CHANGED"]
+          files = [] if changed == "__ALL__" else [f for f in changed.splitlines() if f]
+          everything = changed == "__ALL__" or any(f.startswith(shared) for f in files)
+          selected = []
+          for name, (dockerfile, prefixes, apps) in images.items():
+              if everything or any(f.startswith(tuple(prefixes)) for f in files):
+                  selected.append({"image": name, "dockerfile": dockerfile, "apps": " ".join(apps)})
+          print("images=" + json.dumps(selected))
+          print("any=" + ("true" if selected else "false"))
+          PY
+          cat "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Build, deploy, smoke test
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      IMAGES: ${{ needs.changes.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install smoke-test dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Resolve ACR and gateway
+        run: |
+          ACR="${{ vars.ACR_NAME || 'lipikasmarthospital' }}"
+          GATEWAY_URL="${{ vars.GATEWAY_URL }}"
+          if [ -z "$GATEWAY_URL" ]; then
+            FQDN="$(az containerapp show -g "$RG" -n lipika-ca-gateway --query properties.configuration.ingress.fqdn -o tsv 2>/dev/null || true)"
+            [ -n "$FQDN" ] && GATEWAY_URL="https://$FQDN"
+          fi
+          test -n "$ACR" || { echo "::error::ACR not set"; exit 1; }
+          test -n "$GATEWAY_URL" || { echo "::error::lipika-ca-gateway not found in $RG - run infra/lipika-deploy.ps1 first"; exit 1; }
+          echo "ACR=$ACR" >> "$GITHUB_ENV"
+          echo "ACR_SERVER=$(az acr show -n "$ACR" --query loginServer -o tsv)" >> "$GITHUB_ENV"
+          echo "GATEWAY_URL=$GATEWAY_URL" >> "$GITHUB_ENV"
+          echo "ACR=$ACR  GATEWAY_URL=$GATEWAY_URL"
+
+      - name: az acr build (tag ${{ github.sha }})
+        run: |
+          echo "$IMAGES" | python3 -c 'import json,sys; [print(i["image"], i["dockerfile"]) for i in json.load(sys.stdin)]' |
+          while read -r IMAGE DOCKERFILE; do
+            echo "::group::build $IMAGE"
+            az acr build -r "$ACR" -t "$IMAGE:${{ github.sha }}" -f "$DOCKERFILE" . --only-show-errors </dev/null
+            echo "::endgroup::"
+          done
+
+      - name: Record current revisions (rollback point)
+        run: |
+          : > rollback.tsv
+          for APP in $(echo "$IMAGES" | python3 -c 'import json,sys; print(" ".join(i["apps"] for i in json.load(sys.stdin)))'); do
+            if ! az containerapp show -g "$RG" -n "$APP" --query name -o tsv >/dev/null 2>&1; then
+              echo "skip $APP (not deployed)"; continue
+            fi
+            PREV_IMAGE="$(az containerapp show -g "$RG" -n "$APP" --query "properties.template.containers[0].image" -o tsv)"
+            PREV_REV="$(az containerapp show -g "$RG" -n "$APP" --query "properties.latestReadyRevisionName" -o tsv)"
+            printf '%s\t%s\t%s\n' "$APP" "$PREV_IMAGE" "$PREV_REV" >> rollback.tsv
+          done
+          cat rollback.tsv
+
+      - name: Deploy new revisions
+        id: update
+        run: |
+          SHORT="${GITHUB_SHA::7}"
+          SUFFIX="g${SHORT}-${{ github.run_number }}-${{ github.run_attempt }}"
+          echo "$IMAGES" | python3 -c 'import json,sys; [print(a, i["image"]) for i in json.load(sys.stdin) for a in i["apps"].split()]' |
+          while read -r APP IMAGE; do
+            grep -q "^$APP"$'\t' rollback.tsv || continue
+            echo "::group::$APP -> $IMAGE:${{ github.sha }}"
+            az containerapp update -g "$RG" -n "$APP" \
+              --image "$ACR_SERVER/$IMAGE:${{ github.sha }}" \
+              --revision-suffix "$SUFFIX" --only-show-errors --output none </dev/null
+            echo "::endgroup::"
+          done
+
+      - name: Wait for new revisions to be ready
+        run: |
+          while IFS=$'\t' read -r APP PREV_IMAGE PREV_REV; do
+            for i in $(seq 1 40); do
+              LATEST="$(az containerapp show -g "$RG" -n "$APP" --query properties.latestRevisionName -o tsv </dev/null)"
+              READY="$(az containerapp show -g "$RG" -n "$APP" --query properties.latestReadyRevisionName -o tsv </dev/null)"
+              STATE="$(az containerapp revision show -g "$RG" -n "$APP" --revision "$LATEST" --query properties.healthState -o tsv 2>/dev/null </dev/null || echo Unknown)"
+              if [ "$LATEST" = "$READY" ] && [ "$STATE" = "Healthy" ]; then echo "$APP: $LATEST healthy"; break; fi
+              if [ "$i" = "40" ]; then echo "::error::$APP revision $LATEST not healthy (state=$STATE)"; exit 1; fi
+              sleep 15
+            done
+          done < rollback.tsv
+
+      - name: Smoke test through the gateway
+        run: python scripts/smoke_test.py --base-url "$GATEWAY_URL"
+
+      - name: Roll back to previous revision
+        if: failure() && steps.update.outcome != 'skipped'
+        run: |
+          echo "::warning::Deployment failed - rolling back"
+          while IFS=$'\t' read -r APP PREV_IMAGE PREV_REV; do
+            echo "rollback $APP -> $PREV_IMAGE (was revision $PREV_REV)"
+            az containerapp update -g "$RG" -n "$APP" --image "$PREV_IMAGE" --only-show-errors --output none </dev/null || \
+              echo "::error::rollback of $APP failed"
+          done < rollback.tsv
+          {
+            echo "### Rolled back"
+            echo "| app | image | previous revision |"
+            echo "|---|---|---|"
+            awk -F'\t' '{print "| "$1" | "$2" | "$3" |"}' rollback.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summary
+        if: success()
+        run: |
+          {
+            echo "### Deployed ${{ github.sha }}"
+            echo "Gateway: $GATEWAY_URL"
+            echo "$IMAGES" | python3 -c 'import json,sys; [print("- " + i["image"] + ": " + i["apps"]) for i in json.load(sys.stdin)]'
+          } >> "$GITHUB_STEP_SUMMARY"

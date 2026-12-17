@@ -1,0 +1,57 @@
+{
+  "event_type": "LabResultReady",
+  "event_version": 1,
+  "topic": "lab-events",
+  "consumers": [
+    "emr-service",
+    "notification-service",
+    "billing-service",
+    "agents"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "order_id",
+    "result_ref",
+    "abnormal",
+    "flags",
+    "patient_id",
+    "tests"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "LabResultReady"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "result_ref",
+          "abnormal",
+          "flags",
+          "patient_id",
+          "tests"
+        ]
+      }
+    }
+  }
+}

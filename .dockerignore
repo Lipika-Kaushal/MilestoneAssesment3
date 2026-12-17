@@ -1,0 +1,22 @@
+# Keep images small and free of secrets / dev tooling
+.venv
+.data
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.git
+.github
+.vscode
+.idea
+tests
+docs
+infra
+monitoring
+*.log
+*.local
+docker-compose*.yml

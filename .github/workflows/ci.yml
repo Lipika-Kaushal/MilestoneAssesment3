@@ -1,0 +1,124 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Ruff lint (non-blocking)
+        continue-on-error: true
+        run: |
+          pip install ruff
+          ruff check . --output-format=github
+
+      - name: pytest
+        run: pytest -q
+
+  validate-infra:
+    name: Validate Bicep and monitoring pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bicep build
+        run: |
+          az bicep install
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+          az bicep build --file infra/lipika-main.bicep --stdout > /dev/null
+          az bicep build --file monitoring/alerts/alerts.bicep --stdout > /dev/null
+          az bicep build --file monitoring/alerts/action-group.bicep --stdout > /dev/null
+          az bicep build --file monitoring/availability/webtests.bicep --stdout > /dev/null
+
+      - name: Workbook and route JSON parse
+        run: |
+          python3 - <<'PY'
+          import json, glob
+          for f in sorted(glob.glob("monitoring/workbooks/*.json")):
+              d = json.load(open(f, encoding="utf-8"))
+              assert d.get("version") == "Notebook/1.0", f
+              print("ok", f)
+          json.load(open("infra/apim/api-routes.json", encoding="utf-8"))
+          print("ok infra/apim/api-routes.json")
+          PY
+
+  images:
+    name: Build and scan ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: identity, dockerfile: services/identity/Dockerfile }
+          - { image: patient, dockerfile: services/patient/Dockerfile }
+          - { image: doctor-staff, dockerfile: services/doctor_staff/Dockerfile }
+          - { image: appointment, dockerfile: services/appointment/Dockerfile }
+          - { image: emr, dockerfile: services/emr/Dockerfile }
+          - { image: lab, dockerfile: services/lab/Dockerfile }
+          - { image: pharmacy, dockerfile: services/pharmacy/Dockerfile }
+          - { image: billing, dockerfile: services/billing/Dockerfile }
+          - { image: bed-ward, dockerfile: services/bed_ward/Dockerfile }
+          - { image: notification, dockerfile: services/notification/Dockerfile }
+          - { image: event-broker, dockerfile: services/event_broker/Dockerfile }
+          - { image: gateway, dockerfile: services/gateway/Dockerfile }
+          - { image: agents, dockerfile: agents/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Docker build (repo root context)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          tags: smarthospital/${{ matrix.image }}:${{ github.sha }}
+          push: false
+          load: true
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Trivy image scan (fail on fixable CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: smarthospital/${{ matrix.image }}:${{ github.sha }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          vuln-type: os,library
+          exit-code: "0"
+
+      - name: Trivy gate (CRITICAL only)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: smarthospital/${{ matrix.image }}:${{ github.sha }}
+          format: table
+          severity: CRITICAL
+          ignore-unfixed: true
+          vuln-type: os,library
+          exit-code: "1"

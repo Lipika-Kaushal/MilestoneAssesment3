@@ -1,0 +1,50 @@
+{
+  "description": "Smart Hospital gateway route table. One APIM API per route prefix; paths are forwarded to the backend unchanged (the global policy rewrites the backend URI to the original request path). 'service' is the Container App that owns the route; in backendMode=gateway every API targets the gateway container app, which forwards by the same table.",
+  "anonymousPaths": [
+    "/health",
+    "/v1/auth/login"
+  ],
+  "methods": [
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE"
+  ],
+  "health": {
+    "api": "health",
+    "path": "health",
+    "service": "identity-service",
+    "backendPath": "/health"
+  },
+  "routes": [
+    { "api": "auth",          "path": "v1/auth",          "service": "identity-service" },
+    { "api": "roles",         "path": "v1/roles",         "service": "identity-service" },
+    { "api": "users",         "path": "v1/users",         "service": "identity-service" },
+    { "api": "patients",      "path": "v1/patients",      "service": "patient-service" },
+    { "api": "departments",   "path": "v1/departments",   "service": "doctor-staff-service" },
+    { "api": "doctors",       "path": "v1/doctors",       "service": "doctor-staff-service" },
+    { "api": "slots",         "path": "v1/slots",         "service": "doctor-staff-service" },
+    { "api": "appointments",  "path": "v1/appointments",  "service": "appointment-service" },
+    { "api": "waitlist",      "path": "v1/waitlist",      "service": "appointment-service" },
+    { "api": "encounters",    "path": "v1/encounters",    "service": "emr-service" },
+    { "api": "prescriptions", "path": "v1/prescriptions", "service": "emr-service" },
+    { "api": "allergies",     "path": "v1/allergies",     "service": "emr-service" },
+    { "api": "lab",           "path": "v1/lab",           "service": "lab-service" },
+    { "api": "pharmacy",      "path": "v1/pharmacy",      "service": "pharmacy-service" },
+    { "api": "invoices",      "path": "v1/invoices",      "service": "billing-service" },
+    { "api": "charges",       "path": "v1/charges",       "service": "billing-service" },
+    { "api": "claims",        "path": "v1/claims",        "service": "billing-service" },
+    { "api": "payments",      "path": "v1/payments",      "service": "billing-service" },
+    { "api": "insurer",       "path": "v1/insurer",       "service": "billing-service" },
+    { "api": "wards",         "path": "v1/wards",         "service": "bed-ward-service" },
+    { "api": "beds",          "path": "v1/beds",          "service": "bed-ward-service" },
+    { "api": "admissions",    "path": "v1/admissions",    "service": "bed-ward-service" },
+    { "api": "occupancy",     "path": "v1/occupancy",     "service": "bed-ward-service" },
+    { "api": "notifications", "path": "v1/notifications", "service": "notification-service" },
+    { "api": "chat",          "path": "v1/chat",          "service": "agent-orchestrator" },
+    { "api": "approvals",     "path": "v1/approvals",     "service": "agent-orchestrator" },
+    { "api": "workflows",     "path": "v1/workflows",     "service": "agent-orchestrator" },
+    { "api": "agents",        "path": "v1/agents",        "service": "agent-orchestrator" }
+  ]
+}

@@ -1,0 +1,10 @@
+// 15. Guardrail blocks by agent and rule, with daily baseline (own query)
+AppMetrics
+| where TimeGenerated > ago(8d)
+| where Name == 'sh.agent.guardrail_blocks'
+| extend agent = tostring(Properties.agent), rule = tostring(Properties.rule)
+| summarize last_24h = sumif(Sum, TimeGenerated > ago(1d)),
+            daily_baseline = round(sumif(Sum, TimeGenerated <= ago(1d)) / 7.0, 1)
+    by agent, rule
+| extend ratio = round(last_24h / max_of(daily_baseline, 1.0), 2)
+| order by ratio desc

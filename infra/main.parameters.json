@@ -1,0 +1,80 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "env": {
+      "value": "dev"
+    },
+    "location": {
+      "value": "centralindia"
+    },
+    "alertEmails": {
+      "value": [
+        "oncall@example.com"
+      ]
+    },
+    "corsAllowedOrigin": {
+      "value": "*"
+    },
+    "apimBackendMode": {
+      "value": "gateway"
+    },
+    "perServiceIdentities": {
+      "value": false
+    },
+    "chatDeploymentName": {
+      "value": "chat"
+    },
+    "chatModelName": {
+      "value": "gpt-4o-mini"
+    },
+    "chatModelVersion": {
+      "value": "2024-07-18"
+    },
+    "chatCapacity": {
+      "value": 30
+    },
+    "embedDeploymentName": {
+      "value": "embed"
+    },
+    "embedModelName": {
+      "value": "text-embedding-3-small"
+    },
+    "embedModelVersion": {
+      "value": "1"
+    },
+    "embedCapacity": {
+      "value": 30
+    },
+    "maxTokensPerRequest": {
+      "value": 2000
+    },
+    "dailyTokenBudget": {
+      "value": 200000
+    },
+    "approvalTimeoutMin": {
+      "value": 30
+    },
+    "agentMinReplicas": {
+      "value": 0
+    },
+    "budgetAmount": {
+      "value": 100
+    },
+    "budgetStartDate": {
+      "value": "2026-12-01"
+    },
+    "criticalAckTargetMinutes": {
+      "value": 15
+    },
+    "runbookBaseUrl": {
+      "value": "monitoring/runbook.md"
+    },
+    "foundryProjectEndpoint": {
+      "value": ""
+    },
+    "foundryAgentId": {
+      "value": ""
+    }
+  }
+}

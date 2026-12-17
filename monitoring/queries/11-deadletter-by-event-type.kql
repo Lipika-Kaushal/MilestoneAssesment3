@@ -1,0 +1,8 @@
+// 11. Dead-lettered events by event_type and consuming service (own query)
+// Custom metric sh.events.dead_lettered (dimensions event_type, service), PDF 7.3.
+AppMetrics
+| where TimeGenerated > ago(24h)
+| where Name == 'sh.events.dead_lettered'
+| extend event_type = tostring(Properties.event_type), service = tostring(Properties.service)
+| summarize dead_lettered = sum(Sum), first_seen = min(TimeGenerated), last_seen = max(TimeGenerated) by event_type, service
+| order by dead_lettered desc

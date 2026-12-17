@@ -1,0 +1,6 @@
+// 6. Service Bus dead-letter messages (PDF 7.10 reference query 6)
+// Platform metric exported by the namespace diagnostic setting (infra/modules/servicebus.bicep).
+// AzureMetrics has no EntityName dimension; use workbook 04 (metrics chart) for per-topic values.
+AzureMetrics
+| where ResourceProvider == 'MICROSOFT.SERVICEBUS' and MetricName == 'DeadletteredMessages'
+| summarize max_dead = max(Maximum) by bin(TimeGenerated, 5m), Resource

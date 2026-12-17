@@ -1,0 +1,15 @@
+// 12. Tokens and estimated cost per agent per day (own query)
+// sh.llm.tokens dimensions: deployment, kind, agent. Prices are USD per 1K tokens (gpt-4o-mini
+// list price at time of writing; update for your deployment and currency).
+let price_in = 0.00015;    // prompt / input tokens
+let price_out = 0.0006;    // completion / output tokens
+let price_embed = 0.00002; // embedding tokens
+AppMetrics
+| where TimeGenerated > ago(30d)
+| where Name == 'sh.llm.tokens'
+| extend agent = tostring(Properties.agent), kind = tolower(tostring(Properties.kind)), deployment = tostring(Properties.deployment)
+| extend price = case(kind in ('prompt', 'input'), price_in,
+                      kind in ('completion', 'output'), price_out,
+                      price_embed)
+| summarize tokens = sum(Sum), est_cost_usd = round(sum(Sum / 1000.0 * price), 4) by day = startofday(TimeGenerated), agent
+| order by day desc, est_cost_usd desc

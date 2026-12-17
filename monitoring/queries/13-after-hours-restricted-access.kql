@@ -1,0 +1,13 @@
+// 13. After-hours access to restricted records (own query)
+// Audit events (audit == 'true') outside 08:00-20:00 hospital time (IST, UTC+5:30).
+// Used by: workbook 06, alert-suspicious-access-after-hours.
+AppTraces
+| where TimeGenerated > ago(7d)
+| where tostring(Properties.audit) == 'true'
+| extend local_time = TimeGenerated + 330m
+| extend local_hour = hourofday(local_time)
+| where local_hour < 8 or local_hour >= 20
+| extend user_role = tostring(Properties.user_role), operation = tostring(Properties.operation), patient_ref = tostring(Properties.patient_ref)
+| summarize accesses = count(), distinct_patients = dcount(patient_ref), operations = make_set(operation, 10), first_local = min(local_time), last_local = max(local_time)
+    by user_role, service = AppRoleName
+| order by accesses desc

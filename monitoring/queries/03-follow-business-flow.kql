@@ -1,0 +1,6 @@
+// 3. Follow one business flow across services (PDF 7.10 reference query 3)
+// Replace the correlation id (returned in the x-correlation-id response header).
+AppTraces
+| where tostring(Properties.correlation_id) == 'c-8841'
+| project TimeGenerated, AppRoleName, SeverityLevel, Message
+| order by TimeGenerated asc

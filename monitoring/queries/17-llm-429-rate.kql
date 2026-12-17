@@ -1,0 +1,14 @@
+// 17. LLM call volume, latency and 429 rate per deployment (own query)
+let calls = AppDependencies
+    | where TimeGenerated > ago(24h)
+    | where Name == 'llm.call' or Target has 'openai.azure.com'
+    | summarize calls = count(), p95_ms = percentile(DurationMs, 95) by bin(TimeGenerated, 10m);
+let throttled = AppMetrics
+    | where TimeGenerated > ago(24h)
+    | where Name == 'sh.llm.errors' and tostring(Properties.code) == '429'
+    | summarize throttled = sum(Sum) by bin(TimeGenerated, 10m);
+calls
+| join kind=leftouter throttled on TimeGenerated
+| extend throttled = coalesce(throttled, 0.0)
+| project TimeGenerated, calls, throttled, throttle_pct = round(100.0 * throttled / calls, 2), p95_ms
+| order by TimeGenerated asc

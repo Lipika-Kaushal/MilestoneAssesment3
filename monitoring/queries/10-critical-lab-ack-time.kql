@@ -1,0 +1,15 @@
+// 10. Critical lab value acknowledgement time (own query)
+// Event 'lab.critical_acknowledged' with property ack_ms (critical alert sent -> doctor acknowledged).
+let target_ms = 15 * 60 * 1000;   // criticalAckTargetMinutes in alerts.bicep
+AppTraces
+| where TimeGenerated > ago(7d)
+| where tostring(Properties.event) == 'lab.critical_acknowledged'
+| extend ack_ms = todouble(Properties.ack_ms)
+| summarize acknowledged = count(),
+            p50_ack_s = percentile(ack_ms, 50) / 1000,
+            p95_ack_s = percentile(ack_ms, 95) / 1000,
+            max_ack_s = max(ack_ms) / 1000,
+            late = countif(ack_ms > target_ms)
+    by day = bin(TimeGenerated, 1d)
+| extend within_target_pct = round(100.0 * (acknowledged - late) / acknowledged, 2)
+| order by day desc

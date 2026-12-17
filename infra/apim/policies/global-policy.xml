@@ -1,0 +1,162 @@
+<!--
+  Smart Hospital Platform - APIM global ("All APIs") policy.
+  Deployed by infra/modules/apim.bicep with format "rawxml".
+
+  Named values used:
+    {{jwt-secret}}          Key Vault reference to secret "jwt-secret-b64" = base64(JWT_SECRET).
+                            validate-jwt expects symmetric (HS256) keys base64-encoded.
+    {{cors-allowed-origin}} Allowed browser origin for the portal (parameter corsAllowedOrigin).
+
+  Order: CORS -> correlation id -> request size limit -> JWT (skipped for anonymous paths)
+         -> rate limit by user (or IP) -> rewrite to the original path -> forward.
+  Anonymous paths (keep in sync with infra/apim/api-routes.json "anonymousPaths"):
+    /health, /v1/auth/login
+-->
+<policies>
+  <inbound>
+    <cors allow-credentials="false" terminate-unmatched-request="false">
+      <allowed-origins>
+        <origin>{{cors-allowed-origin}}</origin>
+      </allowed-origins>
+      <allowed-methods preflight-result-max-age="300">
+        <method>GET</method>
+        <method>POST</method>
+        <method>PUT</method>
+        <method>PATCH</method>
+        <method>DELETE</method>
+        <method>OPTIONS</method>
+      </allowed-methods>
+      <allowed-headers>
+        <header>Authorization</header>
+        <header>Content-Type</header>
+        <header>x-correlation-id</header>
+        <header>Idempotency-Key</header>
+      </allowed-headers>
+      <expose-headers>
+        <header>x-correlation-id</header>
+        <header>Retry-After</header>
+      </expose-headers>
+    </cors>
+
+    <!-- Correlation id: accept a well-formed caller value, otherwise create one; forward it to the backend. -->
+    <set-variable name="correlationId" value="@{
+        var c = context.Request.Headers.GetValueOrDefault("x-correlation-id", "");
+        if (System.Text.RegularExpressions.Regex.IsMatch(c, "^[A-Za-z0-9._-]{1,64}$")) { return c; }
+        return "c-" + context.RequestId.ToString("N").Substring(0, 12);
+    }" />
+    <set-header name="x-correlation-id" exists-action="override">
+      <value>@((string)context.Variables["correlationId"])</value>
+    </set-header>
+
+    <!-- Request size limit: 1 MiB (clinical free text and uploads go to Blob Storage, not through the API body). -->
+    <choose>
+      <when condition="@{
+          long len;
+          if (!long.TryParse(context.Request.Headers.GetValueOrDefault("Content-Length", "0"), out len)) { return false; }
+          return len.CompareTo(1048576L) == 1;
+      }">
+        <return-response>
+          <set-status code="413" reason="Payload Too Large" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="x-correlation-id" exists-action="override">
+            <value>@((string)context.Variables["correlationId"])</value>
+          </set-header>
+          <set-body>@(new JObject(
+              new JProperty("error_code", "VALIDATION_ERROR"),
+              new JProperty("message", "Request body exceeds 1 MiB"),
+              new JProperty("correlation_id", (string)context.Variables["correlationId"])).ToString())</set-body>
+        </return-response>
+      </when>
+    </choose>
+
+    <!-- JWT validation (HS256, issuer smarthospital-identity, audience smarthospital) except anonymous paths and CORS preflight. -->
+    <set-variable name="isAnonymous" value="@{
+        var p = context.Request.OriginalUrl.Path.TrimEnd('/').ToLowerInvariant();
+        return context.Request.Method == "OPTIONS" || p == "/health" || p == "/v1/auth/login";
+    }" />
+    <choose>
+      <when condition="@(!(bool)context.Variables["isAnonymous"])">
+        <validate-jwt header-name="Authorization" require-scheme="Bearer" failed-validation-httpcode="401" failed-validation-error-message="AUTH_INVALID" require-expiration-time="true" require-signed-tokens="true" clock-skew="60" output-token-variable-name="jwt">
+          <issuer-signing-keys>
+            <key>{{jwt-secret}}</key>
+          </issuer-signing-keys>
+          <audiences>
+            <audience>smarthospital</audience>
+          </audiences>
+          <issuers>
+            <issuer>smarthospital-identity</issuer>
+          </issuers>
+        </validate-jwt>
+      </when>
+    </choose>
+
+    <!-- Rate limits: login is limited per client IP (brute-force guard); everything else per token subject, falling back to IP. -->
+    <choose>
+      <when condition="@(context.Request.OriginalUrl.Path.TrimEnd('/').ToLowerInvariant() == "/v1/auth/login")">
+        <rate-limit-by-key calls="10" renewal-period="60" counter-key="@("login:" + context.Request.IpAddress)" retry-after-header-name="Retry-After" remaining-calls-header-name="x-ratelimit-remaining" />
+      </when>
+      <otherwise>
+        <rate-limit-by-key calls="300" renewal-period="60" counter-key="@{
+            if (context.Variables.ContainsKey("jwt")) {
+                var sub = ((Jwt)context.Variables["jwt"]).Subject;
+                if (!string.IsNullOrEmpty(sub)) { return "sub:" + sub; }
+            }
+            return "ip:" + context.Request.IpAddress;
+        }" retry-after-header-name="Retry-After" remaining-calls-header-name="x-ratelimit-remaining" />
+      </otherwise>
+    </choose>
+
+    <!-- Paths are forwarded unchanged: /v1/patients/123?x=1 -> {backend}/v1/patients/123?x=1 -->
+    <rewrite-uri template="@(context.Request.OriginalUrl.Path)" copy-unmatched-params="true" />
+  </inbound>
+  <backend>
+    <forward-request timeout="60" />
+  </backend>
+  <outbound>
+    <set-header name="x-correlation-id" exists-action="override">
+      <value>@((string)context.Variables["correlationId"])</value>
+    </set-header>
+    <set-header name="X-Powered-By" exists-action="delete" />
+    <set-header name="Server" exists-action="delete" />
+  </outbound>
+  <on-error>
+    <set-variable name="errCorrelationId" value="@(context.Variables.ContainsKey("correlationId") ? (string)context.Variables["correlationId"] : "c-" + context.RequestId.ToString("N").Substring(0, 12))" />
+    <choose>
+      <when condition="@(context.LastError.Source == "validate-jwt")">
+        <return-response>
+          <set-status code="401" reason="Unauthorized" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="WWW-Authenticate" exists-action="override">
+            <value>Bearer error="invalid_token"</value>
+          </set-header>
+          <set-header name="x-correlation-id" exists-action="override">
+            <value>@((string)context.Variables["errCorrelationId"])</value>
+          </set-header>
+          <set-body>@(new JObject(
+              new JProperty("error_code", "AUTH_INVALID"),
+              new JProperty("message", "Missing, expired or invalid token"),
+              new JProperty("correlation_id", (string)context.Variables["errCorrelationId"])).ToString())</set-body>
+        </return-response>
+      </when>
+      <otherwise>
+        <return-response>
+          <set-status code="@(context.LastError.Source == "forward-request" ? 502 : 500)" reason="Gateway Error" />
+          <set-header name="Content-Type" exists-action="override">
+            <value>application/json</value>
+          </set-header>
+          <set-header name="x-correlation-id" exists-action="override">
+            <value>@((string)context.Variables["errCorrelationId"])</value>
+          </set-header>
+          <set-body>@(new JObject(
+              new JProperty("error_code", context.LastError.Source == "forward-request" ? "DEP_UNAVAILABLE" : "GATEWAY_ERROR"),
+              new JProperty("message", "The request could not be completed"),
+              new JProperty("correlation_id", (string)context.Variables["errCorrelationId"])).ToString())</set-body>
+        </return-response>
+      </otherwise>
+    </choose>
+  </on-error>
+</policies>

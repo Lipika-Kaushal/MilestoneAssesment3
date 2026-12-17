@@ -1,0 +1,13 @@
+// 7. Slowest endpoints with error share (own query)
+// p50/p95/p99 per service route, last 24 h, only routes with at least 20 calls.
+AppRequests
+| where TimeGenerated > ago(24h)
+| summarize calls = count(),
+            p50_ms = percentile(DurationMs, 50),
+            p95_ms = percentile(DurationMs, 95),
+            p99_ms = percentile(DurationMs, 99),
+            failed = countif(Success == false)
+    by AppRoleName, Name
+| where calls >= 20
+| extend error_pct = round(100.0 * failed / calls, 2)
+| top 20 by p95_ms desc

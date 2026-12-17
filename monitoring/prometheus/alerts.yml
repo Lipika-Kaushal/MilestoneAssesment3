@@ -1,0 +1,20 @@
+# Local Prometheus versions of section 7.7 rules (Azure Monitor holds the production alerts).
+groups:
+  - name: smart-hospital
+    rules:
+      - alert: HighFailureRate
+        expr: sum by (service_name) (rate(sh_http_requests_total{status=~"5.."}[5m])) / sum by (service_name) (rate(sh_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: sev2 }
+      - alert: DeadLetterMessages
+        expr: increase(sh_events_dead_lettered_total[10m]) > 5
+        labels: { severity: sev2 }
+      - alert: CriticalLabAlertLate
+        expr: increase(sh_lab_critical_alerts_total{status="late"}[15m]) > 0
+        labels: { severity: sev1 }
+      - alert: LlmThrottling
+        expr: increase(sh_llm_errors_total{code="429"}[10m]) > 5
+        labels: { severity: sev3 }
+      - alert: SuspiciousAccess
+        expr: increase(sh_auth_failures_total[5m]) > 10
+        labels: { severity: sev2 }

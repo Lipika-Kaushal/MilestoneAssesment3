@@ -1,0 +1,24 @@
+// 9. Human approvals waiting and decided (own query)
+// Decisions are logged as event 'approval.decided' with wait_ms, agent, outcome.
+// Requests are expected as event 'approval.requested' (adjust the name if the orchestrator logs differently).
+// Both carry correlation_id; an approval is waiting when it was requested but not decided.
+let window = 7d;
+let timeout_min = 30;   // APPROVAL_TIMEOUT_MIN
+let requested = AppTraces
+    | where TimeGenerated > ago(window)
+    | where tostring(Properties.event) == 'approval.requested'
+    | extend correlation_id = tostring(Properties.correlation_id), agent = tostring(Properties.agent), user_role = tostring(Properties.user_role)
+    | summarize requested_at = min(TimeGenerated) by correlation_id, agent, user_role;
+let decided = AppTraces
+    | where TimeGenerated > ago(window)
+    | where tostring(Properties.event) == 'approval.decided'
+    | extend correlation_id = tostring(Properties.correlation_id)
+    | summarize decided_at = max(TimeGenerated), outcome = take_any(tostring(Properties.outcome)), wait_ms = max(todouble(Properties.wait_ms)) by correlation_id;
+requested
+| join kind=leftouter decided on correlation_id
+| extend waiting_min = iff(isempty(decided_at), datetime_diff('minute', now(), requested_at), long(null))
+| extend state = case(isnotempty(decided_at), strcat('decided: ', outcome),
+                      waiting_min >= timeout_min, 'overdue (will expire)',
+                      'waiting')
+| project requested_at, correlation_id, agent, approver_role = user_role, state, waiting_min, wait_ms
+| order by state asc, requested_at asc

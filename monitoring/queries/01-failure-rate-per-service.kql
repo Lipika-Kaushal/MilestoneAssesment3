@@ -1,0 +1,7 @@
+// 1. Failure rate per service (PDF 7.10 reference query 1)
+// Used by: workbook 01 (failure rate), alert-high-failure-rate
+AppRequests
+| where TimeGenerated > ago(24h)
+| summarize total = count(), failed = countif(Success == false) by bin(TimeGenerated, 15m), AppRoleName
+| extend failure_rate = todouble(failed) / total
+| render timechart

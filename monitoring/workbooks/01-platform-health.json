@@ -1,0 +1,533 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Smart Hospital - 1. Platform and Service Health\nAudience: SRE / on-call. Replicas, restarts, CPU and memory per container app; RED metrics per service; availability tests; deployment revisions; SLO tiles (PDF 7.6, 7.8).\n\n**Application map:** open *Application Insights `appi-smarthospital` > Investigate > Application map* (not embeddable in a workbook). Runbook: `monitoring/runbook.md`."
+      },
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "parameters": [
+          {
+            "id": "a1f0c6d2-0001-4b1e-9a51-000000000001",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workspace",
+            "label": "Log Analytics workspace",
+            "type": 5,
+            "isRequired": true,
+            "query": "resources\n| where type =~ 'microsoft.operationalinsights/workspaces'\n| where name =~ 'law-smarthospital'\n| project id",
+            "crossComponentResources": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "resourceTypeFilter": {
+                "microsoft.operationalinsights/workspaces": true
+              },
+              "additionalResourceOptions": [
+                "value::1"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::1",
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "a1f0c6d2-0002-4b1e-9a51-000000000002",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 900000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "a1f0c6d2-0003-4b1e-9a51-000000000003",
+            "version": "KqlParameterItem/1.0",
+            "name": "Service",
+            "label": "Service (cloud role)",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "union isfuzzy=true AppRequests, AppTraces\n| where TimeGenerated {TimeRange}\n| distinct AppRoleName\n| where isnotempty(AppRoleName)\n| order by AppRoleName asc",
+            "crossComponentResources": [
+              "{Workspace}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "timeContext": {
+              "durationMs": 86400000
+            },
+            "timeContextFromParameter": "TimeRange",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          },
+          {
+            "id": "a1f0c6d2-0004-4b1e-9a51-000000000004",
+            "version": "KqlParameterItem/1.0",
+            "name": "ContainerApps",
+            "label": "Container apps",
+            "type": 5,
+            "isRequired": false,
+            "query": "resources\n| where type =~ 'microsoft.app/containerapps'\n| where name startswith ''\n| project id",
+            "crossComponentResources": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "resourceTypeFilter": {
+                "microsoft.app/containerapps": true
+              },
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources",
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ","
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## SLOs (30-day window)"
+      },
+      "name": "slo-header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let avail = AppAvailabilityResults\n    | where TimeGenerated > ago(30d) and Name == \"Gateway /health\"\n    | summarize Value = 100.0 * countif(Success == true) / count()\n    | extend SLI = \"Gateway availability (%)\", Target = \"target 99.5\";\nlet booking = AppRequests\n    | where TimeGenerated > ago(30d)\n    | where AppRoleName == \"appointment-service\" and Name in (\"POST /v1/appointments\", \"POST /v1/appointments/\");\nlet fast = booking\n    | summarize Value = 100.0 * countif(DurationMs < 800) / count()\n    | extend SLI = \"Booking < 800 ms (%)\", Target = \"target 95\";\nlet ok = booking\n    | summarize Value = 100.0 * countif(toint(ResultCode) < 500) / count()\n    | extend SLI = \"Booking non-5xx (%)\", Target = \"target 99\";\nunion avail, fast, ok\n| project SLI, Value = round(Value, 3), Target",
+        "size": 0,
+        "title": "SLO: gateway availability, booking latency and booking success (30 days)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "SLI",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 1,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 3
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Target",
+            "formatter": 1
+          },
+          "showBorder": true
+        }
+      },
+      "name": "slo-tiles",
+      "customWidth": "100"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Container platform"
+      },
+      "name": "platform-header"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook-replicas-metric",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceParameter": "ContainerApps",
+        "resourceIds": [
+          "{ContainerApps}"
+        ],
+        "timeContextFromParameter": "TimeRange",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps--Replicas",
+            "aggregation": 3
+          }
+        ],
+        "title": "Replicas per app (platform metric)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "replicas-metric",
+      "customWidth": "50"
+    },
+    {
+      "type": 10,
+      "content": {
+        "chartId": "workbook-restarts-metric",
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.app/containerapps",
+        "metricScope": 0,
+        "resourceParameter": "ContainerApps",
+        "resourceIds": [
+          "{ContainerApps}"
+        ],
+        "timeContextFromParameter": "TimeRange",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.app/containerapps",
+            "metric": "microsoft.app/containerapps--RestartCount",
+            "aggregation": 1
+          }
+        ],
+        "title": "Restarts per app (platform metric)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      },
+      "name": "restarts-metric",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.APP\" and MetricName == \"Replicas\"\n| extend app = tolower(Resource)\n| where (\"*\" in ({Service}) or app in ({Service}))\n| summarize replicas = max(Maximum) by bin(TimeGenerated, 5m), app\n| render timechart",
+        "size": 0,
+        "title": "Replicas per service (AzureMetrics)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "replicas-kql",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.APP\" and MetricName == \"RestartCount\"\n| extend app = tolower(Resource)\n| where (\"*\" in ({Service}) or app in ({Service}))\n| summarize restarts = sum(Total) by app\n| order by restarts desc",
+        "size": 0,
+        "title": "Restarts per service (AzureMetrics)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "barchart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "restarts-kql",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.APP\" and MetricName == \"UsageNanoCores\"\n| extend app = tolower(Resource)\n| where (\"*\" in ({Service}) or app in ({Service}))\n| summarize millicores = avg(Average) / 1000000.0 by bin(TimeGenerated, 5m), app\n| render timechart",
+        "size": 0,
+        "title": "CPU (millicores) per service",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "cpu",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.APP\" and MetricName == \"WorkingSetBytes\"\n| extend app = tolower(Resource)\n| where (\"*\" in ({Service}) or app in ({Service}))\n| summarize mib = avg(Average) / 1048576.0 by bin(TimeGenerated, 5m), app\n| render timechart",
+        "size": 0,
+        "title": "Memory working set (MiB) per service",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "memory",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| where TimeGenerated {TimeRange}\n| extend app = ContainerAppName_s\n| where (\"*\" in ({Service}) or app in ({Service}))\n| where Reason_s in (\"ContainerTerminated\", \"ContainerCrashing\", \"BackOff\", \"ProbeFailed\", \"ReplicaUnhealthy\", \"ImagePullBackOff\", \"ErrImagePull\")\n    or Log_s has_any (\"probe failed\", \"crash\", \"pull\")\n| summarize events = count(), last_seen = max(TimeGenerated), sample = take_any(Log_s) by app, Reason_s\n| order by last_seen desc",
+        "size": 0,
+        "title": "Restarts, probe failures and crashes (ContainerAppSystemLogs_CL)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "system-events",
+      "customWidth": "100"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "## Request rate, failure rate and latency (RED)"
+      },
+      "name": "red-header"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| summarize requests = count(), failed = countif(Success == false), p95_ms = round(percentile(DurationMs, 95), 0) by AppRoleName\n| extend failure_pct = round(100.0 * failed / requests, 2)\n| project AppRoleName, requests, failed, failure_pct, p95_ms\n| order by failure_pct desc, p95_ms desc",
+        "size": 0,
+        "title": "RED metrics per service",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "failure_pct",
+              "formatter": 8,
+              "formatOptions": {
+                "min": 0,
+                "max": 10,
+                "palette": "greenRed"
+              }
+            },
+            {
+              "columnMatch": "p95_ms",
+              "formatter": 8,
+              "formatOptions": {
+                "min": 0,
+                "max": 2000,
+                "palette": "greenRed"
+              }
+            }
+          ]
+        }
+      },
+      "name": "red-table",
+      "customWidth": "100"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| summarize requests = count() by bin(TimeGenerated, 5m), AppRoleName\n| render timechart",
+        "size": 0,
+        "title": "Request rate per service (per 5 min)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "rate",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| summarize total = count(), failed = countif(Success == false) by bin(TimeGenerated, 15m), AppRoleName\n| extend failure_rate = todouble(failed) / total\n| project TimeGenerated, AppRoleName, failure_rate\n| render timechart",
+        "size": 0,
+        "title": "Failure rate per service",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "failure-rate",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| summarize p95_ms = percentile(DurationMs, 95) by bin(TimeGenerated, 15m), AppRoleName\n| render timechart",
+        "size": 0,
+        "title": "p95 latency (ms) per service",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "p95",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppAvailabilityResults\n| where TimeGenerated {TimeRange}\n| summarize runs = count(), success_pct = round(100.0 * countif(Success == true) / count(), 2), avg_ms = round(avg(DurationMs), 0) by Name, Location\n| order by success_pct asc",
+        "size": 0,
+        "title": "Availability tests by location",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "availability",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| where TimeGenerated > ago(30d)\n| where isnotempty(RevisionName_s)\n| extend app = ContainerAppName_s\n| where (\"*\" in ({Service}) or app in ({Service}))\n| summarize arg_max(TimeGenerated, RevisionName_s) by app\n| project app, current_revision = RevisionName_s, last_event = TimeGenerated\n| order by app asc",
+        "size": 0,
+        "title": "Deployment revision per app",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 2592000000
+        }
+      },
+      "name": "revisions",
+      "customWidth": "50"
+    }
+  ],
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

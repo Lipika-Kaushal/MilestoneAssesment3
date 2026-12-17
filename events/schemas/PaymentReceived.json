@@ -1,0 +1,48 @@
+{
+  "event_type": "PaymentReceived",
+  "event_version": 1,
+  "topic": "billing-events",
+  "consumers": [
+    "notification-service"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "invoice_id",
+    "patient_id",
+    "amount"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "PaymentReceived"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "patient_id",
+          "amount"
+        ]
+      }
+    }
+  }
+}

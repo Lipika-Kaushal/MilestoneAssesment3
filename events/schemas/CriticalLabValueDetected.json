@@ -1,0 +1,57 @@
+{
+  "event_type": "CriticalLabValueDetected",
+  "event_version": 1,
+  "topic": "lab-events",
+  "consumers": [
+    "emr-service",
+    "notification-service",
+    "billing-service",
+    "agents"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "alert_id",
+    "order_id",
+    "test",
+    "value",
+    "patient_id",
+    "doctor_id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "CriticalLabValueDetected"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "alert_id",
+          "order_id",
+          "test",
+          "value",
+          "patient_id",
+          "doctor_id"
+        ]
+      }
+    }
+  }
+}

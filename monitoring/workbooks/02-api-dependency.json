@@ -1,0 +1,313 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Smart Hospital - 2. API and Dependency Performance\nAudience: engineers. Slow operations, error codes, database, Redis, outbound dependencies, circuit breakers and exceptions."
+      },
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "parameters": [
+          {
+            "id": "a1f0c6d2-0001-4b1e-9a51-000000000001",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workspace",
+            "label": "Log Analytics workspace",
+            "type": 5,
+            "isRequired": true,
+            "query": "resources\n| where type =~ 'microsoft.operationalinsights/workspaces'\n| where name =~ 'law-smarthospital'\n| project id",
+            "crossComponentResources": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "resourceTypeFilter": {
+                "microsoft.operationalinsights/workspaces": true
+              },
+              "additionalResourceOptions": [
+                "value::1"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::1",
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "a1f0c6d2-0002-4b1e-9a51-000000000002",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 900000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "a1f0c6d2-0003-4b1e-9a51-000000000003",
+            "version": "KqlParameterItem/1.0",
+            "name": "Service",
+            "label": "Service (cloud role)",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "union isfuzzy=true AppRequests, AppTraces\n| where TimeGenerated {TimeRange}\n| distinct AppRoleName\n| where isnotempty(AppRoleName)\n| order by AppRoleName asc",
+            "crossComponentResources": [
+              "{Workspace}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "timeContext": {
+              "durationMs": 86400000
+            },
+            "timeContextFromParameter": "TimeRange",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| summarize p95_ms = round(percentile(DurationMs, 95), 0), p50_ms = round(percentile(DurationMs, 50), 0), calls = count() by AppRoleName, Name\n| top 15 by p95_ms desc",
+        "size": 0,
+        "title": "Top slow operations (p95)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "slow-ops",
+      "customWidth": "100"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppRequests\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| where toint(ResultCode) >= 400\n| summarize count() by AppRoleName, Name, ResultCode\n| order by count_ desc",
+        "size": 0,
+        "title": "HTTP error codes by operation",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "error-codes-http",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "union AppTraces, AppExceptions\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| extend error_code = tostring(Properties.error_code), operation = tostring(Properties.operation)\n| where isnotempty(error_code)\n| summarize occurrences = count() by error_code, AppRoleName, operation\n| order by occurrences desc",
+        "size": 0,
+        "title": "Error taxonomy codes by operation (PDF 7.9)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "error-codes-taxonomy",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppDependencies\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| where Type has \"postgres\" or Type =~ \"SQL\" or Name startswith \"db.\" or Name has_any (\"SELECT\", \"INSERT\", \"UPDATE\")\n| summarize p95_ms = percentile(DurationMs, 95), calls = count() by bin(TimeGenerated, 15m), AppRoleName\n| project TimeGenerated, AppRoleName, p95_ms\n| render timechart",
+        "size": 0,
+        "title": "Database query duration p95 (ms) per service",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "db-duration",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.DBFORPOSTGRESQL\" and MetricName in (\"active_connections\", \"cpu_percent\")\n| summarize value = max(Maximum) by bin(TimeGenerated, 5m), MetricName\n| render timechart",
+        "size": 0,
+        "title": "PostgreSQL connections and CPU",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "db-connections",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AzureMetrics\n| where TimeGenerated {TimeRange}\n| where ResourceProvider == \"MICROSOFT.CACHE\" and MetricName in (\"cachehits\", \"cachemisses\")\n| summarize hits = sumif(Total, MetricName == \"cachehits\"), misses = sumif(Total, MetricName == \"cachemisses\") by bin(TimeGenerated, 15m)\n| extend hit_rate_pct = round(100.0 * hits / (hits + misses), 2)\n| project TimeGenerated, hit_rate_pct\n| render timechart",
+        "size": 0,
+        "title": "Redis hit rate (empty when the optional cache is not deployed)",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "timechart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "redis",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppDependencies\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| where Success == false\n| summarize failures = count(), p95_ms = round(percentile(DurationMs, 95), 0), last_seen = max(TimeGenerated) by AppRoleName, Target, Type, ResultCode\n| order by failures desc",
+        "size": 0,
+        "title": "Outbound dependency failures",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "dep-failures",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppTraces\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| extend event = tostring(Properties.event)\n| where event has \"circuit\" or Message has \"circuit\"\n| summarize events = count() by bin(TimeGenerated, 15m), AppRoleName, event\n| render columnchart",
+        "size": 0,
+        "title": "Circuit-breaker events",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "barchart",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "circuit",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "AppExceptions\n| where TimeGenerated {TimeRange}\n| where (\"*\" in ({Service}) or AppRoleName in ({Service}))\n| summarize occurrences = count(), last_seen = max(TimeGenerated), error_code = take_any(tostring(Properties.error_code)) by AppRoleName, ExceptionType, OuterMessage\n| order by occurrences desc",
+        "size": 0,
+        "title": "Exceptions by type",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "timeContextFromParameter": "TimeRange"
+      },
+      "name": "exceptions",
+      "customWidth": "100"
+    }
+  ],
+  "fallbackResourceIds": [
+    "Azure Monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

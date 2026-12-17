@@ -1,0 +1,57 @@
+{
+  "event_type": "AppointmentBooked",
+  "event_version": 1,
+  "topic": "appointment-events",
+  "consumers": [
+    "notification-service",
+    "doctor-staff-service",
+    "emr-service",
+    "agents"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "appointment_id",
+    "patient_id",
+    "doctor_id",
+    "department",
+    "slot_id",
+    "slot"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "AppointmentBooked"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "appointment_id",
+          "patient_id",
+          "doctor_id",
+          "department",
+          "slot_id",
+          "slot"
+        ]
+      }
+    }
+  }
+}

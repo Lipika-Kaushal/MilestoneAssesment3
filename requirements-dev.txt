@@ -1,0 +1,4 @@
+-r requirements-agents.txt
+pytest==8.3.5
+ruff==0.8.4
+locust==2.32.4

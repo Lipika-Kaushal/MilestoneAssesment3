@@ -1,0 +1,6 @@
+// 5. Forbidden access attempts by role (PDF 7.10 reference query 5)
+// Used by: workbook 06, alert-suspicious-access-forbidden
+AppTraces
+| where Message has 'access.denied' and TimeGenerated > ago(24h)
+| summarize attempts = count() by tostring(Properties.user_role), AppRoleName
+| order by attempts desc

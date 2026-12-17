@@ -1,0 +1,5 @@
+// 4. Agent runs, blocks and approvals (PDF 7.10 reference query 4)
+// Used by: workbook 05
+AppMetrics
+| where Name in ('sh.agent.runs', 'sh.agent.guardrail_blocks', 'sh.agent.approvals')
+| summarize total = sum(Sum) by Name, agent = tostring(Properties.agent), bin(TimeGenerated, 1h)

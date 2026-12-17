@@ -1,0 +1,46 @@
+{
+  "event_type": "PatientRegistered",
+  "event_version": 1,
+  "topic": "patient-events",
+  "consumers": [
+    "billing-service",
+    "emr-service",
+    "notification-service"
+  ],
+  "envelope_required": [
+    "event_id",
+    "event_type",
+    "event_version",
+    "occurred_at",
+    "producer",
+    "correlation_id",
+    "data"
+  ],
+  "required_data": [
+    "patient_id"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "json_schema": {
+    "type": "object",
+    "required": [
+      "event_id",
+      "event_type",
+      "event_version",
+      "occurred_at",
+      "producer",
+      "correlation_id",
+      "data"
+    ],
+    "properties": {
+      "event_type": {
+        "const": "PatientRegistered"
+      },
+      "data": {
+        "type": "object",
+        "required": [
+          "patient_id"
+        ]
+      }
+    }
+  }
+}
